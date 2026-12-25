@@ -1,0 +1,77 @@
+# ansible-playbook -i inventory ansible/playbook.yaml -e stanza=main
+#
+# databases: the servers being backed up. They get a heartbeat.
+# drill:     a separate host that can read the backup repository. It gets the
+#            nightly drill. Never run it on a database server: a restore needs
+#            as much disk and I/O as the database itself.
+- name: Heartbeat on the databases
+  hosts: databases
+  become: true
+  tasks:
+    - name: Install the heartbeat
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - { src: files/heartbeat.sql, dest: /etc/drill-heartbeat.sql }
+        - { src: files/drill-heartbeat.service, dest: /etc/systemd/system/drill-heartbeat.service }
+        - { src: files/drill-heartbeat.timer, dest: /etc/systemd/system/drill-heartbeat.timer }
+
+    - name: Start the heartbeat
+      ansible.builtin.systemd_service:
+        name: drill-heartbeat.timer
+        state: started
+        enabled: true
+        daemon_reload: true
+
+- name: Nightly restore drill
+  hosts: drill
+  become: true
+  vars:
+    max_age: 300
+    workdir: /var/lib/postgresql/drill
+    metrics_dir: /var/lib/prometheus/node-exporter
+  tasks:
+    - name: Install PostgreSQL and pgBackRest
+      ansible.builtin.apt:
+        name: [postgresql, pgbackrest]
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: postgres
+        group: postgres
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: "{{ workdir }}", mode: "0700" }
+        - { path: "{{ metrics_dir }}", mode: "0755" }
+
+    - name: Install the drill
+      ansible.builtin.copy:
+        src: ../drill.py
+        dest: /usr/local/lib/restore-drill.py
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install the units
+      ansible.builtin.template:
+        src: "files/{{ item }}"
+        dest: "/etc/systemd/system/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: [restore-drill.service, restore-drill.timer]
+
+    - name: Schedule the drill
+      ansible.builtin.systemd_service:
+        name: restore-drill.timer
+        state: started
+        enabled: true
+        daemon_reload: true
