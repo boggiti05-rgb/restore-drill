@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1" # Mondays: new PostgreSQL and pgBackRest packages arrive without a commit here
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install ruff==0.17.8 pytest==9.1.1
+      - run: ruff check . && ruff format --check .
+      - run: pytest -q
+      - run: shellcheck tests/playbook.sh
+      - name: Alert rules
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo/tests --entrypoint promtool \
+            prom/prometheus:v3.17.0 test rules alerts_test.yaml
+
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql pgbackrest python3-psycopg
+      - name: Break a database five ways
+        run: |
+          set -o pipefail
+          { pgbackrest version; psql --version; echo; } | tee -a "$GITHUB_STEP_SUMMARY"
+          /usr/bin/python3 lab.py | tee -a "$GITHUB_STEP_SUMMARY"
+
+  playbook:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql pgbackrest
+      - run: pipx install ansible-core==2.22.1 --force
+      - run: bash tests/playbook.sh
