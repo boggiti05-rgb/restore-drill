@@ -1,0 +1,25 @@
+groups:
+  - name: restore-drill
+    rules:
+      - alert: RestoreDrillFailed
+        expr: restore_drill_ok == 0
+        labels: { severity: page }
+        annotations:
+          summary: "The last restore of {{ $labels.stanza }} failed: assume its backups are bad"
+          runbook: docs/runbook.md#the-drill-failed
+
+      # A drill that stopped running raises nothing by itself, so watch the clock too.
+      - alert: RestoreDrillOverdue
+        expr: time() - restore_drill_last_success_seconds > 2 * 86400
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.stanza }} has not been restored successfully for {{ $value | humanizeDuration }}"
+          runbook: docs/runbook.md#the-drill-is-overdue
+
+      - alert: RestoreDrillMissing
+        expr: absent(restore_drill_last_run_seconds)
+        for: 1h
+        labels: { severity: ticket }
+        annotations:
+          summary: "No restore drill is reporting at all"
+          runbook: docs/runbook.md#the-drill-is-overdue
