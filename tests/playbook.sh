@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ ${CI:-} ]] || { echo "This rewrites /etc and the local PostgreSQL. Set CI=1 if you mean it." >&2; exit 1; }
 
-as_pg() { sudo -u postgres --chdir / "$@"; }
+as_pg() { (cd / && sudo -u postgres "$@"); }
 
 ver=$(find /usr/lib/postgresql -mindepth 1 -maxdepth 1 -printf '%f\n' | sort -n | tail -1)
 echo "--- a cluster with archiving on (PostgreSQL $ver)"
