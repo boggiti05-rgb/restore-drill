@@ -10,6 +10,7 @@ confirmed. After each disaster that list says exactly what was lost.
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,7 @@ import psycopg
 
 from drill import drill, find_pg_bin, run
 
+os.environ["PGUSER"] = "postgres"  # the lab may run as any user but root
 BIN = find_pg_bin()
 STANZA = "lab"
 SCHEMA = """
@@ -40,6 +42,7 @@ class Lab:
         conf = self.root / "pgbackrest.conf"
         conf.write_text(
             f"[global]\nrepo1-path={self.repo}\nlog-path={self.root}\nlock-path={self.root}/lock\n"
+            f"spool-path={self.root}/spool\n"
             "log-level-console=warn\nstart-fast=y\nrepo1-retention-full=2\n"
             f"[{STANZA}]\npg1-path={self.data}\npg1-socket-path={self.root}\n"
         )
@@ -206,6 +209,8 @@ def damaged_backup():
     with Lab() as lab:
         lab.backup()
         time.sleep(3)
+        before, _ = lab.drill(max_age=60)
+        assert before.ok, before.problems  # or a broken lab would look like a caught fault
         files = [p for p in lab.repo.glob(f"backup/{STANZA}/*F/pg_data/**/*") if p.is_file()]
         victim = max(files, key=lambda p: p.stat().st_size)
         with victim.open("r+b") as f:
@@ -213,6 +218,7 @@ def damaged_backup():
             f.write(b"\xde\xad\xbe\xef")
         result, _ = lab.drill(max_age=60)
         assert not result.ok, "the drill did not notice"
+        assert result.rto_seconds == 0, "damaged files were restored as if they were fine"
         return result, None, "refused to restore"
 
 
