@@ -1,0 +1,35 @@
+rule_files: [../alerts.yaml]
+tests:
+  - interval: 1h
+    input_series:
+      - { series: 'restore_drill_ok{stanza="main"}', values: "1x100" }
+      - { series: 'restore_drill_last_run_seconds{stanza="main"}', values: "0x100" }
+      - { series: 'restore_drill_last_success_seconds{stanza="main"}', values: "0x100" }
+    alert_rule_test:
+      - { eval_time: 47h, alertname: RestoreDrillOverdue, exp_alerts: [] }
+      - { eval_time: 47h, alertname: RestoreDrillFailed, exp_alerts: [] }
+      - eval_time: 49h
+        alertname: RestoreDrillOverdue
+        exp_alerts:
+          - exp_labels: { severity: ticket, stanza: main }
+            exp_annotations:
+              summary: "main has not been restored successfully for 2d 1h 0m 0s"
+              runbook: docs/runbook.md#the-drill-is-overdue
+  - interval: 1h
+    input_series:
+      - { series: 'restore_drill_ok{stanza="main"}', values: "1 0" }
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: RestoreDrillFailed
+        exp_alerts:
+          - exp_labels: { severity: page, stanza: main }
+            exp_annotations:
+              summary: "The last restore of main failed: assume its backups are bad"
+              runbook: docs/runbook.md#the-drill-failed
+      - eval_time: 3h
+        alertname: RestoreDrillMissing
+        exp_alerts:
+          - exp_labels: { severity: ticket }
+            exp_annotations:
+              summary: "No restore drill is reporting at all"
+              runbook: docs/runbook.md#the-drill-is-overdue
