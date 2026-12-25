@@ -1,0 +1,17 @@
+[Unit]
+Description=Restore the latest {{ stanza }} backup and check it
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=postgres
+ExecStart=/usr/bin/python3 /usr/local/lib/restore-drill.py --stanza {{ stanza }} --max-age {{ max_age }} --workdir {{ workdir }} --metrics {{ metrics_dir }}/restore_drill_{{ stanza }}.prom
+# Clean up after a crash or a reboot halfway through.
+ExecStopPost=/usr/bin/find {{ workdir }} -mindepth 1 -maxdepth 1 -name drill-* -exec rm -rf {} +
+Nice=10
+IOSchedulingClass=idle
+ProtectSystem=strict
+ReadWritePaths={{ workdir }} {{ metrics_dir }} -/var/log/pgbackrest -/var/lib/pgbackrest
+PrivateTmp=true
+NoNewPrivileges=true

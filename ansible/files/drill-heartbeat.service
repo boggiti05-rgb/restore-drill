@@ -1,0 +1,7 @@
+[Unit]
+Description=Write the restore drill heartbeat
+
+[Service]
+Type=oneshot
+User=postgres
+ExecStart=/usr/bin/psql -Xq -v ON_ERROR_STOP=1 -f /etc/drill-heartbeat.sql
